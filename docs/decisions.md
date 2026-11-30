@@ -116,6 +116,30 @@ spec 只寫結論，這份補上「沒選的那些」和理由。
 - **面試怎麼講**：Go 的介面看行為不看名字。實作叫 `Store`、需求叫 `Storage`，
   `var _ Storage = (*Store)(nil)` 讓編譯器保證兩者一直對得上。
 
+## D9 — RED 指標沿用 otelhttp 的標準 histogram
+
+- **決定**：RED 用 otelhttp 內建的 `http.server.request.duration`（Prometheus 上是 `http_server_request_duration_seconds`），
+  不另做一套；label 是 otelhttp 的確切狀態碼 `http_response_status_code`，加上 `observability.RouteTag` 補的 `http_route`
+  （chi 的路由樣板，沒比對到記 `unmatched`）。span 名稱同樣由 `RouteTag` 定成「方法 樣板」，沒比對到是 `GET unmatched`
+  這種形狀，`http.route` 屬性也是 `unmatched`。`observability.Setup` 把 tracer／meter provider 設成全域，
+  而且**必須在 `server.NewServer` 之前呼叫**。
+- **考慮過的方案**：
+  - 自己定義 `notes_http_requests_total{route,method,status_class}` 與對應的 duration histogram
+  - exporter 的 `WithNamespace("notes")`，讓所有指標都帶 `notes_` 前綴
+- **為什麼**：spec §8.2 寫「狀態碼類別」，otelhttp 給確切狀態碼；狀態碼是有限集合、基數夠低，dashboard 用正規式分組成
+  2xx／4xx／5xx 即可。沿用標準名稱，現成的 dashboard 與 exemplar 直接可用。`notes_` 前綴規則（計畫 Global Constraints）
+  管的是本服務自己定義的指標，otelhttp 的標準名稱是例外；`WithNamespace` 會連 `notes_` 開頭的再加一次前綴，也會改掉
+  其他指標的標準名稱。全域 provider 是計畫指定的（Task 7），而 otelhttp 的 meter 在 `NewMiddleware` 建構時就從全域綁定、
+  `Deps` 又沒有 provider 欄位，所以「先 Setup 再 NewServer」是硬性順序，不是偏好——這是「不用全域變數」的一個明定例外。
+- **錯了的代價**：
+  - otelhttp 的 `server.address`／`server.port` 取自請求的 `Host` 標頭，任何人換 `Host` 就能在 histogram 上造新序列。
+    要修得在 `otelhttp.NewMiddleware` 給含 port 的 `WithServerName`，或讓 `Deps` 帶設定；本票只填兩個預留位置，留給後續。
+  - 若先 `NewServer` 再 `Setup`，histogram 綁到預設的委派 provider；目前的 otel 版本會轉發給之後設定的那個，
+    但那是 otel 的內部行為，不要依賴。
+  - 確切狀態碼讓序列數是「路由 × 方法 × 實際出現的狀態碼」，比狀態碼類別多幾倍。
+- **面試怎麼講**：我沿用 OpenTelemetry 的標準 HTTP 指標，換來現成的 dashboard 與 exemplar；代價是 label 形狀跟 spec
+  的字面不同，我把差異、基數和「Setup 必須先跑」這個順序寫下來，而不是另造一套指標。
+
 ## D10 — handler 用 strict server；健康檢查不進產生的程式碼
 
 - **決定**：編號跳過 D9，因為計畫已把它留給 Task 7。oapi-codegen 產生 `models` + `chi-server` + `strict-server`

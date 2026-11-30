@@ -22,6 +22,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,12 @@ import (
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/otel"
+	otelprom "go.opentelemetry.io/otel/exporters/prometheus"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/resource"
 
 	"github.com/edwardrockkuma/go-clean-notes-api/api"
 	"github.com/edwardrockkuma/go-clean-notes-api/internal/auth"
@@ -557,6 +564,87 @@ func TestNewServer_BadSpec(t *testing.T) {
 				t.Errorf("newServer returned a handler alongside the error")
 			}
 		})
+	}
+}
+
+// testUUID matches any UUID, in either case.
+var testUUID = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
+// TestMetricsEndpointExposesRED (backend-harness ticket GCN-7, spec §8.2):
+// requests through NewServer land on otelhttp's request-duration histogram,
+// labelled with the route template and the exact status code, and /metrics
+// never carries an actual id from a path.
+//
+// otelhttp binds its meter to the global MeterProvider when NewServer builds
+// the middleware, and Deps has no provider field, so the global is set before
+// NewServer and put back in t.Cleanup. The provider is built here, not by
+// observability.Setup, because Setup also installs an OTLP trace exporter and
+// this test must not reach for a collector. resource.Empty keeps target_info
+// from contributing anything the UUID check could trip on.
+func TestMetricsEndpointExposesRED(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	exp, err := otelprom.New(otelprom.WithRegisterer(reg))
+	if err != nil {
+		t.Fatalf("test setup: prometheus exporter: %v", err)
+	}
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(exp), sdkmetric.WithResource(resource.Empty()))
+	prev := otel.GetMeterProvider()
+	otel.SetMeterProvider(mp)
+	t.Cleanup(func() {
+		otel.SetMeterProvider(prev)
+		if err := mp.Shutdown(context.Background()); err != nil {
+			t.Errorf("shut down the test MeterProvider: %v", err)
+		}
+	})
+
+	d, f := newDeps(t)
+	d.Metrics = promhttp.HandlerFor(reg, promhttp.HandlerOpts{})
+	h, err := NewServer(d)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	f.h = h
+	tok := bearer(f.token(t, "red-user-sub"))
+
+	// Served synchronously through a ResponseRecorder: otelhttp has recorded
+	// each request before ServeHTTP returns, and the exporter collects only
+	// when /metrics is scraped below.
+	if rec := f.do(t, http.MethodGet, "/notes", tok, ""); rec.Code != http.StatusOK {
+		t.Fatalf("GET /notes: status %d, want 200; body %q", rec.Code, rec.Body.String())
+	}
+	if rec := f.do(t, http.MethodGet, "/notes/"+testNoteID, tok, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("GET /notes/{id}: status %d, want 404; body %q", rec.Code, rec.Body.String())
+	}
+	rec := f.do(t, http.MethodGet, "/metrics", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /metrics: status %d, want 200; body %q", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+
+	// durationLine reports whether a request-duration sample carries every
+	// one of labels.
+	durationLine := func(labels ...string) bool {
+		for line := range strings.SplitSeq(body, "\n") {
+			if !strings.HasPrefix(line, "http_server_request_duration") {
+				continue
+			}
+			if !slices.ContainsFunc(labels, func(l string) bool { return !strings.Contains(line, l) }) {
+				return true
+			}
+		}
+		return false
+	}
+	if !strings.Contains(body, "http_server_request_duration") {
+		t.Fatalf("/metrics has no http_server_request_duration:\n%s", body)
+	}
+	if !durationLine(`http_route="/notes"`, `http_response_status_code="200"`) {
+		t.Errorf("no http_server_request_duration sample with http_route=\"/notes\" and status 200:\n%s", body)
+	}
+	if !durationLine(`http_route="/notes/{id}"`, `http_response_status_code="404"`) {
+		t.Errorf("no http_server_request_duration sample with http_route=\"/notes/{id}\" and status 404:\n%s", body)
+	}
+	if ids := testUUID.FindAllString(body, -1); len(ids) != 0 {
+		t.Errorf("/metrics carries actual ids %v:\n%s", ids, body)
 	}
 }
 

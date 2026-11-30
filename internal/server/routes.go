@@ -17,12 +17,14 @@ import (
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 	"github.com/go-chi/chi/v5"
 	nethttpmiddleware "github.com/oapi-codegen/nethttp-middleware"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/edwardrockkuma/go-clean-notes-api/api"
 	"github.com/edwardrockkuma/go-clean-notes-api/internal/auth"
 	"github.com/edwardrockkuma/go-clean-notes-api/internal/note"
 	"github.com/edwardrockkuma/go-clean-notes-api/internal/note/noteapi"
 	"github.com/edwardrockkuma/go-clean-notes-api/internal/platform/httpx"
+	"github.com/edwardrockkuma/go-clean-notes-api/internal/platform/observability"
 )
 
 // Pinger is what /readyz needs from the database. *pgxpool.Pool satisfies it.
@@ -62,8 +64,9 @@ func newServer(d Deps, spec []byte) (http.Handler, error) {
 	}
 
 	r := chi.NewRouter()
-	// Task 7 replaces these two with otelhttp.NewMiddleware(...) and observability.RouteTag.
-	tracing, routeTag := passThrough, passThrough
+	// otelhttp binds the global MeterProvider here, so observability.Setup
+	// must have run first (docs/decisions.md D9).
+	tracing, routeTag := otelhttp.NewMiddleware("notes-api"), observability.RouteTag
 	// chi requires every root Use before the first route.
 	r.Use(
 		httpx.Recover(d.Logger),
@@ -191,6 +194,3 @@ func annotateUser(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
-
-// passThrough is a middleware slot that does nothing yet.
-func passThrough(next http.Handler) http.Handler { return next }
