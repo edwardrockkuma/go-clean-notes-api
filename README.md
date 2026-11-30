@@ -10,9 +10,27 @@ A small notes API in Go that exists to show three things:
 
 The business domain is deliberately small (notes plus read-only sharing), so the attention stays on layering, authorization and observability.
 
-## Status
+## Status and to-do
 
-Work in progress. The API, authentication, persistence, instrumentation and the local Docker stack are done. Still to come: the observability stack (Grafana, dashboards, alert rules, demo traffic), CI, and a final pass on these docs.
+Work in progress.
+
+Done:
+
+- [x] Notes API with read-only sharing, contract-first from `api/openapi.yaml`
+- [x] Keycloak (OIDC) authentication and per-note authorization
+- [x] PostgreSQL persistence with `sqlc` and `goose` migrations
+- [x] Instrumentation: JSON logs carrying trace IDs, OpenTelemetry traces, Prometheus metrics at `/metrics`
+- [x] Local Docker stack and end-to-end tests (`make e2e`)
+
+To do:
+
+- [ ] **Prometheus**: scrape the API's `/metrics`, with exemplar storage on so a latency point links to the trace behind it
+- [ ] **Logs and traces pipeline**: Grafana Alloy ships the API's container logs to Loki and receives OTLP traces for Tempo
+- [ ] **Grafana**: provisioned data sources that link logs, traces and metrics to each other; an "API overview" dashboard (request rate, 5xx ratio, p95 latency with exemplars, connection pool) and an "Authentication" dashboard (failures by reason)
+- [ ] **Alert rules**: 5xx ratio above 5% for 5 minutes, p95 above 500 ms for 5 minutes, authentication failures above 1/s for 2 minutes, readiness down for 1 minute
+- [ ] **Load test**: `make load` runs a k6 script that mixes normal traffic with expired and tampered tokens and forbidden edits, so the dashboards and alerts have something to show
+- [ ] **CI**: GitHub Actions running gofmt, `go vet`, golangci-lint, the race-enabled tests, govulncheck, a check that generated code is up to date, and a Docker build; fix the findings the stricter linters report
+- [ ] **Docs**: a final pass on this README, including a Grafana walkthrough
 
 ## Architecture
 

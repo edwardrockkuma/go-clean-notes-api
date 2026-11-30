@@ -10,9 +10,27 @@
 
 業務本身刻意做得很小（筆記加上唯讀分享），讓注意力留在分層、權限與可觀測性上。
 
-## 目前狀態
+## 目前狀態與待辦
 
-開發中。API、認證、資料存取、觀測埋點與本機 Docker 環境都完成了。還沒做的有：觀測堆疊（Grafana、dashboard、告警規則、示範流量）、CI，以及文件的最後整理。
+開發中。
+
+已完成：
+
+- [x] 筆記 API 與唯讀分享，以 `api/openapi.yaml` 為契約先行
+- [x] Keycloak（OIDC）認證，與每則筆記的權限檢查
+- [x] PostgreSQL 資料存取，使用 `sqlc` 與 `goose` migration
+- [x] 觀測埋點：帶 trace ID 的 JSON log、OpenTelemetry trace、`/metrics` 的 Prometheus metrics
+- [x] 本機 Docker 環境與端到端測試（`make e2e`）
+
+待辦：
+
+- [ ] **Prometheus**：抓 API 的 `/metrics`，並開啟 exemplar 儲存，讓延遲圖上的點可以連到背後那條 trace
+- [ ] **log 與 trace 管線**：Grafana Alloy 把 API 容器的 log 送進 Loki，並接收 OTLP trace 送進 Tempo
+- [ ] **Grafana**：自動佈建的資料來源，讓 log、trace、metrics 互相連得到；「API 總覽」dashboard（請求率、5xx 比例、含 exemplar 的 p95 延遲、連線池）與「認證」dashboard（依原因分的失敗次數）
+- [ ] **告警規則**：5xx 比例 5 分鐘內超過 5%、p95 超過 500 ms 持續 5 分鐘、認證失敗每秒超過 1 次持續 2 分鐘、就緒檢查失敗持續 1 分鐘
+- [ ] **壓測**：`make load` 跑一支 k6 腳本，在正常流量裡混入過期與被竄改的 token、以及沒有權限的修改，讓 dashboard 與告警有東西可以看
+- [ ] **CI**：GitHub Actions 跑 gofmt、`go vet`、golangci-lint、開 race 的測試、govulncheck、檢查產生的程式碼是否最新、以及 Docker build；修掉較嚴格的 linter 報出的問題
+- [ ] **文件**：最後整理這份 README，加上 Grafana 的操作導覽
 
 ## 架構
 
