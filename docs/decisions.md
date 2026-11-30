@@ -115,3 +115,28 @@ spec 只寫結論，這份補上「沒選的那些」和理由。
 - **錯了的代價**：改名一次，只動 `service.go` 與 `notetest/memstore.go`；後續 task 都沒有寫出介面的名字。
 - **面試怎麼講**：Go 的介面看行為不看名字。實作叫 `Store`、需求叫 `Storage`，
   `var _ Storage = (*Store)(nil)` 讓編譯器保證兩者一直對得上。
+
+## D10 — handler 用 strict server；健康檢查不進產生的程式碼
+
+- **決定**：編號跳過 D9，因為計畫已把它留給 Task 7。oapi-codegen 產生 `models` + `chi-server` + `strict-server`
+  （`oapi-codegen.yaml`，由 `api/embed.go` 的 `//go:generate` 觸發）；`note.Handler` 實作 `StrictServerInterface`，
+  七個方法一律「請求物件進、回應物件出」，錯誤一律回 `error` 交給 `ErrorHandler` 對應成 Problem Details；
+  請求 body 解不開時 strict server 呼叫的是 `RequestErrorHandler`，它把錯誤包上 `ErrInvalid` 再交給 `ErrorHandler`，
+  所以是 400 而不是 500。`/healthz`、`/readyz` 在契約裡標 `security: []` 與 tag `ops`，再用 `exclude-tags: [ops]`
+  排除在產生碼之外，由 Task 6 手寫在公開路由群組。handler 宣告的介面叫 `NoteService`（同 package 已有 `type Service struct`，跟 D8 同一種衝突）。
+- **考慮過的方案**：
+  - 只產 `chi-server`——handler 自己解 body、自己寫回應與狀態碼，型別錯了要到執行期才知道
+  - 健康檢查也進產生碼——產生的路由就不能整包掛在 `RequireUser` 底下，得在 middleware 裡比對路徑開例外
+  - `/metrics` 進契約——它是 Prometheus 文字格式，不是這份 API 的一部分
+  - 讓 `ErrorHandler` 同時當兩個 hook（計畫原寫法）——壞 JSON 會變 500
+- **為什麼**：strict 讓方法簽名本身就是契約，回應型別對不上就編譯失敗；產生的路由全部受保護，可以整包掛在
+  `RequireUser` 底下，公開與受保護用路由分組表達（spec §4.3），不在 middleware 裡維護第二份路由表。
+- **錯了的代價**：
+  - strict 方法拿不到 `ResponseWriter`，要設標頭就得在契約宣告（201 的 `Location` 就是這樣做的）
+  - chi wrapper 的路徑／查詢參數綁定錯誤（`{id}` 不是 UUID、`limit=abc`）預設回純文字 400，
+    要 Task 6 改用 `HandlerWithOptions` 的 `ErrorHandlerFunc` 才會變成 problem+json
+  - `notes_shares_total` 算的是**成功的分享請求**：重複分享在 service 是冪等的、handler 分不出來，所以也算一次，
+    不是「新增的分享列數」
+  - D8 寫的「後續 task 都沒有寫出介面的名字」在有了 `NoteService` 之後已不完全成立；本條不改舊條目
+- **面試怎麼講**：我讓 OpenAPI 契約產生介面、handler 去實作它，所以契約和程式碼不會各說各話；
+  而所有錯誤都匯流到同一個地方變成 RFC 9457，500 只記 log、不把原始錯誤交給客戶端。

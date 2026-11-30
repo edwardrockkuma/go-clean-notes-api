@@ -1,0 +1,351 @@
+openapi: 3.0.3
+info:
+  title: go-clean-notes-api
+  version: 0.1.0
+  description: |
+    Notes API. Every operation requires a Keycloak access token except the
+    two health checks tagged `ops`. `/metrics` is Prometheus text, not part of
+    this JSON contract. Errors are RFC 9457 Problem Details.
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: notes
+  - name: ops
+    description: Health checks; hand-written in internal/server, excluded from code generation.
+
+paths:
+  /notes:
+    post:
+      operationId: createNote
+      tags: [notes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewNote'
+      responses:
+        '201':
+          description: Created.
+          headers:
+            Location:
+              description: Path of the new note, /notes/{id}.
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: listNotes
+      tags: [notes]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size; 20 when absent.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor from a previous page's next_cursor.
+          schema:
+            type: string
+        - name: scope
+          in: query
+          required: false
+          description: "`all` lists every note; notes-admin only."
+          schema:
+            type: string
+            enum: [all]
+      responses:
+        '200':
+          description: One page, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /notes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/NoteID'
+    get:
+      operationId: getNote
+      tags: [notes]
+      responses:
+        '200':
+          description: The note; shared_with only when the caller is the author.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateNote
+      tags: [notes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotePatch'
+      responses:
+        '200':
+          description: The updated note.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteNote
+      tags: [notes]
+      responses:
+        '204':
+          description: Deleted.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /notes/{id}/shares/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/NoteID'
+      - $ref: '#/components/parameters/UserID'
+    put:
+      operationId: shareNote
+      tags: [notes]
+      description: Idempotent; sharing again is 204. Sharing with yourself is 400.
+      responses:
+        '204':
+          description: Shared.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: unshareNote
+      tags: [notes]
+      description: A share that does not exist is also 204.
+      responses:
+        '204':
+          description: No longer shared.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /healthz:
+    get:
+      operationId: healthz
+      tags: [ops]
+      security: []
+      responses:
+        '200':
+          description: The process is up.
+
+  /readyz:
+    get:
+      operationId: readyz
+      tags: [ops]
+      security: []
+      responses:
+        '200':
+          description: The database answers.
+        '503':
+          description: The database does not answer.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    NoteID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    UserID:
+      name: userId
+      in: path
+      required: true
+      description: The Keycloak sub of the user to share with.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+
+  schemas:
+    NewNote:
+      type: object
+      required: [title, body]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          maxLength: 102400
+
+    NotePatch:
+      type: object
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          maxLength: 102400
+
+    Note:
+      type: object
+      required: [id, author_id, title, body, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        shared_with:
+          description: Who the note is shared with; present only when the caller is the author and it is shared with someone.
+          type: array
+          items:
+            type: string
+          x-go-type-skip-optional-pointer: true
+          x-omitzero: true
+
+    NotePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Note'
+        next_cursor:
+          description: Cursor of the next page; absent on the last page.
+          type: string
+
+    Problem:
+      description: RFC 9457 Problem Details.
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        trace_id:
+          type: string
+
+  responses:
+    BadRequest:
+      description: The request is invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: No valid token.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Visible but not yours to change, or scope=all without notes-admin.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: No such note, or not visible to the caller.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: Unexpected error; details are only in the log.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'

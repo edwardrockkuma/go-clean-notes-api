@@ -1,0 +1,14 @@
+# oapi-codegen v2 configuration, run by the //go:generate line in
+# api/embed.go. That directive runs with api/ as its working directory, so
+# the output path is relative to api/.
+package: noteapi
+output: ../internal/note/noteapi/noteapi.gen.go
+generate:
+  models: true
+  chi-server: true
+  strict-server: true
+output-options:
+  # The health checks are hand-written in internal/server (Task 6), outside
+  # the group that requires a token; every generated route is protected.
+  exclude-tags:
+    - ops
