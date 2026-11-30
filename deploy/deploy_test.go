@@ -1,4 +1,4 @@
-// Acceptance tests for the local deployment (backend-harness ticket GCN-9):
+// Acceptance tests for the local deployment (ticket GCN-9):
 // the Dockerfile, docker-compose.yml, the Keycloak realm import, the Makefile
 // targets that drive them and the build tag that keeps the end-to-end tests
 // out of an ordinary test run.
@@ -464,8 +464,9 @@ func TestComposeKeycloakHealthcheck(t *testing.T) {
 func TestComposeAPI(t *testing.T) {
 	api := loadCompose(t).service(t, "api")
 
-	if !api.hasPort("8082:8080") {
-		t.Errorf("api ports = %v, want 8082:8080", api.Ports)
+	// The host side comes from API_PORT (.env, or the environment), 8082 when unset.
+	if !api.hasPort("${API_PORT:-8082}:8080") {
+		t.Errorf("api ports = %v, want ${API_PORT:-8082}:8080", api.Ports)
 	}
 	env := api.environment()
 	wantEnv(t, "api", env, "OIDC_ISSUER_URL", "http://localhost:8081/realms/notes")
@@ -1051,5 +1052,41 @@ func TestE2EPackage(t *testing.T) {
 	}
 	if out, err := runGo(t, "vet", "-tags", "e2e", "./e2e/"); err != nil {
 		t.Errorf("go vet -tags e2e ./e2e/: %v\n%s", err, out)
+	}
+}
+
+// TestEnvExample: .env.example documents API_PORT with the same default the
+// compose file and the Makefile fall back to, and a real .env stays out of git
+// and out of the image.
+func TestEnvExample(t *testing.T) {
+	example := string(readRoot(t, ".env.example"))
+	if !slices.Contains(strings.Split(example, "\n"), "API_PORT=8082") {
+		t.Errorf(".env.example does not set API_PORT=8082:\n%s", example)
+	}
+	if !strings.Contains(string(readRoot(t, "Makefile")), "API_PORT ?= 8082") {
+		t.Error("Makefile does not default API_PORT to 8082")
+	}
+	for _, name := range []string{".gitignore", ".dockerignore"} {
+		if !slices.Contains(strings.Fields(string(readRoot(t, name))), ".env") {
+			t.Errorf("%s does not list .env", name)
+		}
+	}
+}
+
+// TestMakeE2EFollowsAPIPort: another port reaches both the readiness wait and
+// the e2e tests, so the suite never talks to a different port than compose
+// published.
+func TestMakeE2EFollowsAPIPort(t *testing.T) {
+	lines := dryRun(t, "e2e", "API_PORT=9000")
+
+	if !slices.ContainsFunc(lines, func(l string) bool {
+		return strings.Contains(l, "http://localhost:9000/readyz")
+	}) {
+		t.Errorf("make -n e2e API_PORT=9000 does not wait on port 9000:\n%s", strings.Join(lines, ""))
+	}
+	if !slices.ContainsFunc(lines, func(l string) bool {
+		return goTestE2E.MatchString(l) && strings.Contains(l, "E2E_API_URL=http://localhost:9000")
+	}) {
+		t.Errorf("make -n e2e API_PORT=9000 does not point the e2e tests at port 9000:\n%s", strings.Join(lines, ""))
 	}
 }

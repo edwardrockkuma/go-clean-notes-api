@@ -5,3 +5,4 @@ docs
 e2e
 deploy
 *.md
+.env

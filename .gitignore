@@ -3,3 +3,6 @@
 
 # Build output.
 bin/
+
+# Local overrides; .env.example is the documented template.
+.env

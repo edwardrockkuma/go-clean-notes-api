@@ -3,12 +3,19 @@ GOVULNCHECK_VERSION   := v1.9.0
 
 DOCKER_ISOLATED := .docker-isolated
 
+# Local overrides (copy .env.example to .env). Optional; compose reads the
+# same file for its own interpolation, and the export below covers a value
+# given on the make command line instead.
+-include .env
+API_PORT ?= 8082
+export API_PORT
+
 # Every compose command runs with the repo's isolated docker config (an
 # absolute path, so it holds from any directory) and never reads
 # ~/.docker/config.json. All of these can be overridden on the command line.
 COMPOSE        = DOCKER_CONFIG=$(CURDIR)/.docker-isolated docker compose
 KEYCLOAK_URL  ?= http://localhost:8081
-API_URL       ?= http://localhost:8082
+API_URL       ?= http://localhost:$(API_PORT)
 READY_TRIES   ?= 90
 READY_INTERVAL ?= 2
 
@@ -77,4 +84,4 @@ wait-ready:
 # e2e leaves the stack running afterwards. -count=1 because the tests talk to
 # a live stack, and a cached pass says nothing about the one that is up now.
 e2e: up wait-ready
-	go test -tags e2e -count=1 ./e2e/
+	E2E_API_URL=$(API_URL) go test -tags e2e -count=1 ./e2e/
