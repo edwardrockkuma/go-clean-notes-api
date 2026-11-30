@@ -1,6 +1,6 @@
 // Acceptance tests for the PostgreSQL store: visibility in one query, the
 // newest-first cursor, cascading and idempotent shares, the table's CHECK
-// constraints and the notedb import boundary (backend-harness ticket GCN-2).
+// constraints and the notedb import boundary (ticket GCN-2).
 //
 // Every test starts its own database with dbtest.New, so none of them may
 // call t.Parallel (dbtest.New uses t.Setenv). Fixtures are written and read

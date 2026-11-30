@@ -1,6 +1,6 @@
 // Acceptance tests for token verification: which tokens go-oidc accepts, what
 // a verified token maps to, and which Reason a refusal is classified as for
-// metrics (backend-harness ticket GCN-4).
+// metrics (ticket GCN-4).
 //
 // Everything runs on local httptest servers: authtest.Issuer for tokens the
 // fake Keycloak signs, and small servers here for JWKS responses the issuer

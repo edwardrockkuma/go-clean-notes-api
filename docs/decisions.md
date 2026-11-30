@@ -170,7 +170,7 @@ spec 只寫結論，這份補上「沒選的那些」和理由。
 - **決定**：Task 6 組裝 `internal/server` 與 `internal/platform/httpx` 時，下列幾件事計畫沒寫，照這裡做：
   1. **kin-openapi 明確指定 v0.153.0**：nethttp-middleware v1.3.1 經 MVS 只會帶到 v0.152.0，照 Tech Stack 指定；
      連帶 jsonpointer 升到 v1.0.0。已確認 `go generate ./api/` 後 `noteapi.gen.go` 沒有差異，oapi-codegen 與 sqlc 工具都建得起來。
-  2. **`AuthenticationFunc` 明確設 `openapi3filter.NoopAuthenticationFunc`**。spec §4.3 與 harness 原則說「沒設就全部放行」，
+  2. **`AuthenticationFunc` 明確設 `openapi3filter.NoopAuthenticationFunc`**。spec §4.3 與 Go 語言原則說「沒設就全部放行」，
      但本機 v0.142.0／v0.153.0 沒設時回 `ErrAuthenticationServiceMissing`，是**全部拒絕**。兩個方向都說明同一件事：不能靠預設。
   3. **validator 失敗一律回 400 problem**，不照 nethttp-middleware 建議的狀態碼；detail 取錯誤訊息第一行，不送整段 schema。
   4. **路徑／查詢參數綁定錯誤接 `note.Handler.RequestErrorHandler`**（`ChiServerOptions.ErrorHandlerFunc`），

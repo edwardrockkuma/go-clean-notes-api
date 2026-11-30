@@ -2,7 +2,7 @@
 // internal/note/queries.sql, case for case with internal/note/store_test.go —
 // visibility, the newest-first cursor with tied timestamps, Update writing
 // only the content, cascading and idempotent shares — and be safe for
-// concurrent use (backend-harness ticket GCN-3).
+// concurrent use (ticket GCN-3).
 //
 // The service tests stand on MemStore, so a MemStore that disagrees with the
 // SQL would make them prove nothing about the real store.

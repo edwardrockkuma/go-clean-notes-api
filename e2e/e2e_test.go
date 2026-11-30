@@ -1,6 +1,6 @@
 //go:build e2e
 
-// End-to-end acceptance for the local stack (backend-harness ticket GCN-9):
+// End-to-end acceptance for the local stack (ticket GCN-9):
 // real Keycloak tokens against the real API, with a real PostgreSQL behind it.
 //
 // The tag keeps this package out of `./...`, so `go test -race ./...` stays

@@ -1,6 +1,6 @@
 // Acceptance tests for the module scaffold: go.mod and its tool pins, the
 // repository files, the Makefile targets and the cmd/api entry point
-// (backend-harness ticket GCN-1).
+// (ticket GCN-1).
 package gocleannotesapi
 
 import (

@@ -1,4 +1,4 @@
-// Acceptance tests for the HTTP middleware chain (backend-harness ticket
+// Acceptance tests for the HTTP middleware chain (ticket
 // GCN-6): Recover answers a panic with a 500 Problem Details and logs the
 // value and stack; RequestID keeps a usable X-Request-Id and replaces an
 // unusable one with a UUIDv7; Log writes one line per request carrying what

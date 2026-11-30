@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- `go.mod` 宣告 `go 1.27`。寫 Go 前先叫 `modern-go-guidelines:use-modern-go`，並遵守 `~/Github/AI-Era/backend-harness/principles/go.md`、`go/layout.md`、`go/auth.md`
+- `go.mod` 宣告 `go 1.27`。寫 Go 前先叫 `modern-go-guidelines:use-modern-go`，並遵守既有的 Go 語言原則（新寫法、分層與資料夾配置、認證）
 - 1.27 必用：ID 用標準庫 `uuid.NewV7()`（不引入 `github.com/google/uuid` 到自己的程式碼）；新 JSON 用 `encoding/json/v2`；JSON tag 的零值省略用 `omitzero`；`errors.AsType`、`cmp.Or`、`new(運算式)`、`wg.Go`、`t.Context()`
 - 依賴版本照上面 Tech Stack，**不升不降**；新增清單外的依賴要發佈滿 14 天、看過 diff、未封存，並在該 task 的 commit message 寫理由
 - docker image tag 一律寫死確切版本（不用 `latest`），選發佈滿 14 天的版本

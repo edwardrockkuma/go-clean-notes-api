@@ -1,5 +1,5 @@
 // Acceptance tests for run, the function that assembles the service and shuts
-// it down (backend-harness ticket GCN-8): a JWKS that cannot be fetched fails
+// it down (ticket GCN-8): a JWKS that cannot be fetched fails
 // the start before anything listens; an assembled service answers through
 // every dependency it was given and returns nil once its context is cancelled
 // or it is sent SIGINT or SIGTERM; a shutdown that runs out of time is

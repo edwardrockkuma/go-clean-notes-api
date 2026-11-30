@@ -1,6 +1,6 @@
 // Acceptance tests for the notes service: who may read and change a note
 // (404 vs 403, admin may read but not change), input limits counted the way
-// the table counts them, and newest-first pagination (backend-harness ticket
+// the table counts them, and newest-first pagination (ticket
 // GCN-3).
 //
 // The tests run against notetest.MemStore, so they need no database. They

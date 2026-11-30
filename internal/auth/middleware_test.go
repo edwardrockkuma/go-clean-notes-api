@@ -1,5 +1,5 @@
 // Acceptance tests for the authenticate and require-user middlewares and the
-// user they carry through the request context (backend-harness ticket GCN-4).
+// user they carry through the request context (ticket GCN-4).
 //
 // Authenticate takes a concrete *auth.Verifier, so these tests use a real one
 // against authtest.Issuer. The unauthorized handler writes a body of its own,

@@ -1,4 +1,4 @@
-// Acceptance tests for the observability package (backend-harness ticket
+// Acceptance tests for the observability package (ticket
 // GCN-7, spec §8): log lines carry the span's trace_id and span_id; the
 // business counters and notes_auth_failures_total{reason} count what they
 // say; RouteTag names spans and labels the RED histogram with the chi route

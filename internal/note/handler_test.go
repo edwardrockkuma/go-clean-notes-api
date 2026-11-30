@@ -1,5 +1,5 @@
-// Acceptance tests for the notes HTTP handler and its cursor (backend-harness
-// ticket GCN-5): status codes and headers per spec §5, domain errors mapped to
+// Acceptance tests for the notes HTTP handler and its cursor (ticket GCN-5):
+// status codes and headers per spec §5, domain errors mapped to
 // Problem Details per spec §7, tampered cursors answered with 400 (Review
 // Focus 2), and shared_with shown to the author only.
 //

@@ -1,5 +1,5 @@
 // Acceptance tests for loading configuration from the environment
-// (backend-harness ticket GCN-1).
+// (ticket GCN-1).
 package config_test
 
 import (

@@ -1,4 +1,4 @@
-// Acceptance test for RFC 9457 Problem Details output (backend-harness ticket
+// Acceptance test for RFC 9457 Problem Details output (ticket
 // GCN-5): the media type, the four standard fields, and trace_id taken from
 // the request's span only when there is one.
 //

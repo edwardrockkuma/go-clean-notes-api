@@ -1,4 +1,4 @@
-// Acceptance tests for the assembled router (backend-harness ticket GCN-6,
+// Acceptance tests for the assembled router (ticket GCN-6,
 // spec §9's auth row): every protected operation in api/openapi.yaml refuses
 // a request without a token; a presented but invalid token is a 401 whose
 // Reason reaches OnAuthFail; scope=all is the service's 403; the OpenAPI
@@ -570,7 +570,7 @@ func TestNewServer_BadSpec(t *testing.T) {
 // testUUID matches any UUID, in either case.
 var testUUID = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 
-// TestMetricsEndpointExposesRED (backend-harness ticket GCN-7, spec §8.2):
+// TestMetricsEndpointExposesRED (ticket GCN-7, spec §8.2):
 // requests through NewServer land on otelhttp's request-duration histogram,
 // labelled with the route template and the exact status code, and /metrics
 // never carries an actual id from a path.

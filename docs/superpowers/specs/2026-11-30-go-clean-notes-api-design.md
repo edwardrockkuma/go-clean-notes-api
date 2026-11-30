@@ -25,7 +25,7 @@
 
 | 項目 | 選擇 |
 |---|---|
-| 語言 | Go，版本依 `go.mod`；寫 code 前先套用 `modern-go-guidelines`，並遵守 `backend-harness/principles/go.md` 列的新寫法 |
+| 語言 | Go，版本依 `go.mod`；寫 code 前先套用 `modern-go-guidelines`，並遵守既有 Go 語言原則列的新寫法 |
 | 路由 | chi |
 | API 契約 | OpenAPI-first：`api/openapi.yaml` → `oapi-codegen` 產生 chi server 介面與型別 |
 | 資料庫 | PostgreSQL；`sqlc` 產生查詢程式碼；driver `pgx`；migration `goose` |
