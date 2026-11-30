@@ -72,7 +72,34 @@ spec 只寫結論，這份補上「沒選的那些」和理由。
 - **錯了的代價**：除錯時比較難分辨「不存在」和「沒權限」；靠 log 與 trace 補。
 - **面試怎麼講**：狀態碼本身會洩漏資訊。對看不到的資源，最安全的答案是「不存在」。
 
-<!-- D6、D7 已由 Task 4 預留，之後補上；D8 先寫在這裡。 -->
+## D6 — issuer 與 JWKS 網址分開設定，不走 discovery
+
+- **決定**：`auth.NewVerifier` 吃 `issuerURL` 與 `jwksURL` 兩個值，用 `oidc.NewRemoteKeySet` 直接指向 JWKS，
+  不呼叫 `oidc.NewProvider`。
+- **考慮過的方案**：
+  - discovery（`/.well-known/openid-configuration`）自動取得 jwks_uri
+  - discovery 加 `oidc.InsecureIssuerURLContext`，讓抓設定的網址與 token 的 iss 不同
+- **為什麼**：token 的 iss 是瀏覽器看到的 `http://localhost:8081/realms/notes`，API 在容器裡要用
+  `http://keycloak:8080/...` 才連得到 Keycloak。discovery 要求兩者一致，不然就是拿到一個容器內連不到的 jwks_uri；
+  第二個方案名字裡就寫著 Insecure，等於把 issuer 檢查的一部分關掉。分開設定兩個網址，iss 照樣精確比對。
+- **錯了的代價**：換身分提供者時要手動設兩個網址，不會自己跟著設定文件變。另外，啟動時自己抓的那一次 JWKS
+  填不進 go-oidc 的金鑰快取（不匯出），所以 Verifier 建好之後、第一次驗 token 之前 Keycloak 若掛了，
+  連合法 token 也會被拒；這交給 compose 的健康檢查，不自己維護一份金鑰快取。
+- **面試怎麼講**：容器網路裡「服務自己看到的位址」和「使用者看到的位址」常常不同。我讓 iss 照使用者看到的比對，
+  金鑰從容器內的位址抓，兩個值都明確設定，不靠 discovery 猜。
+
+## D7 — 認證失敗的原因多一種 `bad_issuer`
+
+- **決定**：`auth.Reason` 有五種：`expired`、`bad_signature`、`bad_audience`、`bad_issuer`、`malformed`，
+  比 spec §8.2 多 `bad_issuer`。
+- **考慮過的方案**：照 spec 四種，issuer 錯誤歸進 `bad_signature` 或 `malformed`。
+- **為什麼**：issuer 錯通常是設定問題（環境指錯 realm、網址打錯），混進簽章錯誤會讓人以為被攻擊，
+  混進 malformed 會讓人去查客戶端。多一種 label 基數仍然很低。
+- **錯了的代價**：接受與否只看 go-oidc，分類是被拒之後才讀**未驗證**的 claims。所以「簽章錯且 iss 也錯」的
+  偽造 token 會被記成 `bad_issuer`——label 可以被送 token 的人影響，接受與否不受影響。
+  若 metrics 要拿 `bad_signature` 當攻擊警報，得記得這一點。
+- **面試怎麼講**：metrics 的 label 是給人除錯用的，要能把人指到對的地方；但我也清楚它讀的是沒驗證過的資料，
+  只拿來分類，從不拿來做決定。
 
 ## D8 — service 宣告的介面叫 `Storage`，不叫 `Store`
 
