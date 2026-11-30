@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -106,16 +107,11 @@ func Log(log *slog.Logger) func(http.Handler) http.Handler {
 			rec := &statusRecorder{ResponseWriter: w}
 
 			defer func() {
-				status := rec.status
-				if status == 0 {
-					// Nothing was written: a panic is on its way out to
-					// Recover, which answers 500.
-					status = http.StatusInternalServerError
-				}
-				route := chi.RouteContext(r.Context()).RoutePattern()
-				if route == "" {
-					route = unmatchedRoute
-				}
+				// Nothing written means a panic is on its way out to Recover,
+				// which answers 500.
+				status := cmp.Or(rec.status, http.StatusInternalServerError)
+				// RoutePattern is safe on a nil *chi.Context.
+				route := cmp.Or(chi.RouteContext(r.Context()).RoutePattern(), unmatchedRoute)
 				f.mu.Lock()
 				extra := f.attrs
 				f.mu.Unlock()
@@ -154,16 +150,13 @@ type statusRecorder struct {
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
-	if s.status == 0 {
-		s.status = code
-	}
+	// Only the first status is the one net/http actually sends.
+	s.status = cmp.Or(s.status, code)
 	s.ResponseWriter.WriteHeader(code)
 }
 
 func (s *statusRecorder) Write(b []byte) (int, error) {
-	if s.status == 0 {
-		s.status = http.StatusOK
-	}
+	s.status = cmp.Or(s.status, http.StatusOK)
 	return s.ResponseWriter.Write(b)
 }
 
