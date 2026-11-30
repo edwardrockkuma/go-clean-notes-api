@@ -1,0 +1,12 @@
+version: "2"
+sql:
+  - engine: postgresql
+    # sqlc drops everything after "-- +goose Down", so it can read the goose
+    # migrations directly and the schema has a single source.
+    schema: internal/platform/db/migrations
+    queries: internal/note/queries.sql
+    gen:
+      go:
+        package: notedb
+        out: internal/note/notedb
+        sql_package: pgx/v5
