@@ -140,3 +140,37 @@ spec 只寫結論，這份補上「沒選的那些」和理由。
   - D8 寫的「後續 task 都沒有寫出介面的名字」在有了 `NoteService` 之後已不完全成立；本條不改舊條目
 - **面試怎麼講**：我讓 OpenAPI 契約產生介面、handler 去實作它，所以契約和程式碼不會各說各話；
   而所有錯誤都匯流到同一個地方變成 RFC 9457，500 只記 log、不把原始錯誤交給客戶端。
+
+## D11 — 路由組裝與 middleware 鏈裡計畫沒定的細節
+
+- **決定**：Task 6 組裝 `internal/server` 與 `internal/platform/httpx` 時，下列幾件事計畫沒寫，照這裡做：
+  1. **kin-openapi 明確指定 v0.153.0**：nethttp-middleware v1.3.1 經 MVS 只會帶到 v0.152.0，照 Tech Stack 指定；
+     連帶 jsonpointer 升到 v1.0.0。已確認 `go generate ./api/` 後 `noteapi.gen.go` 沒有差異，oapi-codegen 與 sqlc 工具都建得起來。
+  2. **`AuthenticationFunc` 明確設 `openapi3filter.NoopAuthenticationFunc`**。spec §4.3 與 harness 原則說「沒設就全部放行」，
+     但本機 v0.142.0／v0.153.0 沒設時回 `ErrAuthenticationServiceMissing`，是**全部拒絕**。兩個方向都說明同一件事：不能靠預設。
+  3. **validator 失敗一律回 400 problem**，不照 nethttp-middleware 建議的狀態碼；detail 取錯誤訊息第一行，不送整段 schema。
+  4. **路徑／查詢參數綁定錯誤接 `note.Handler.RequestErrorHandler`**（`ChiServerOptions.ErrorHandlerFunc`），
+     不註冊 kin-openapi 的 `uuid` format 驗證器——那是 package 層級的全域狀態。壞 UUID 一樣得到 400 problem。
+  5. **`httpx.Annotate` 的呼叫者是 `internal/server` 的 `annotateUser`**，掛在全域鏈、緊接 `Authenticate` 之後：auth 不 import httpx，
+     帶有效 token 的請求（含 404、405）都帶 `user_id`，匿名請求沒有。
+  6. **存取 log 的 `route` 讀 chi 的 `RoutePattern()`**（httpx 因此 import chi），沒比對到記 `unmatched`，不記實際路徑。
+  7. **自訂 405 用 `Mux.Match` 逐一試方法補回 `Allow` 標頭**：換成 problem 輸出後 chi 不會再幫你帶。
+  8. **`X-Request-Id` 的「可列印」= ASCII 0x20–0x7E**（含空白），1–64 位元組；其餘改用 `uuid.NewV7()`。
+  9. **`Deps` 不完整時 `NewServer` 回錯**（`errors.Join` 列出每一項）；`OnAuthFail` 可為 nil。
+  10. **`/readyz` 的 503 detail 固定為 `database unavailable`**，Ping 的錯誤只進 log。
+- **考慮過的方案**：
+  - 2：不設、靠預設——在這個版本會擋掉所有請求，換版本又可能變成全放
+  - 3：照 `opts.StatusCode` 回——漏設 2 時，帶有效 token 的壞 body 會變 401，把「驗證層在做認證」藏起來
+  - 4：`openapi3.DefineStringFormatValidator("uuid", …)`——改的是整個程式共用的狀態
+  - 5：放進受保護群組——被 `RequireUser` 擋下的請求就沒有 user_id；或改 auth 讓它自己 Annotate——auth 會依賴 httpx
+  - 6：記 `r.URL.Path`——路徑裡有 UUID，跟 metrics label 不放實際路徑同一個理由
+  - 8：`unicode.IsPrint`——非 ASCII 進回應標頭沒有可靠的編碼
+- **為什麼**：每一條都是「出錯往拒絕的方向」或「錯誤回應一律 problem+json」的直接推論；nil 依賴在啟動時擋下，
+  比第一個請求才被 Recover 變成 500 好查。
+- **錯了的代價**：
+  - 3 讓 validator 找不到路由（chi 與 gorillamux 比對規則不一致時）也回 400 而不是 404
+  - 4 讓 `{id}` 格式錯的 detail 來自產生碼的綁定錯誤，而不是 kin-openapi，字面不同
+  - 全域 `Authenticate` 也跑在公開路由上：帶壞 token 打 `/healthz` 會 401（spec §4.3 的設計，不開例外）
+  - Recover 不處理「標頭送出後才 panic」：回應維持原狀態碼，net/http 記一行 superfluous WriteHeader
+- **面試怎麼講**：第三方套件的預設值我一律當成不存在，用測試鎖住結果——這次讀原始碼發現 kin-openapi 的預設跟
+  安全公告描述的方向剛好相反，正好證明「明確設定」才是唯一可靠的寫法。
