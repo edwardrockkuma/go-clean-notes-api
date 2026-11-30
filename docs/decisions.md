@@ -34,6 +34,8 @@ spec 只寫結論，這份補上「沒選的那些」和理由。
   - 另包一層通用 repository
 - **為什麼**：「先簡單，痛了再抽象」。這裡的痛點是具體的：service 的業務規則（作者才能改、404 vs 403）
   要能不連資料庫做單元測試，所以需要一個介面。介面定義在使用它的 service 那一側，只列 service 真的用到的方法。
+  假 Store（`notetest.MemStore`）放在獨立的 `notetest` package、不放在 `_test.go` 裡，是因為 Task 6 的
+  router 測試也要用它——`_test.go` 裡的東西，別的 package 看不到。
 - **錯了的代價**：Store 介面如果長得跟 sqlc 的 `Queries` 一模一樣，就只是轉手；那時改成直接用 sqlc，
   業務規則改用 testcontainers 測。
 - **面試怎麼講**：抽象要有理由。這個介面存在是為了讓業務規則能快速、不依賴資料庫地測試，
@@ -69,3 +71,20 @@ spec 只寫結論，這份補上「沒選的那些」和理由。
 - **為什麼**：回 403 等於告訴對方「這個 ID 存在」，可以拿來列舉資源。GitHub 對私有 repo 也是回 404。
 - **錯了的代價**：除錯時比較難分辨「不存在」和「沒權限」；靠 log 與 trace 補。
 - **面試怎麼講**：狀態碼本身會洩漏資訊。對看不到的資源，最安全的答案是「不存在」。
+
+<!-- D6、D7 已由 Task 4 預留，之後補上；D8 先寫在這裡。 -->
+
+## D8 — service 宣告的介面叫 `Storage`，不叫 `Store`
+
+- **決定**：D2 說的那個介面在 `service.go` 裡命名為 `Storage`；PostgreSQL 實作保留 `store.go` 的 `type Store struct`，
+  由 `var _ Storage = (*Store)(nil)` 確認兩者對得上。編號跳過 D6、D7，因為計畫已把它們留給 Task 4。
+- **考慮過的方案**：
+  - 把 `store.go` 的 struct 改名，讓介面叫 `Store`——要改 Task 2 已完成的 `store.go` 與它的驗收測試
+  - `Repository`——跟 D2「不另包 repository」打架
+  - `NoteStore`——在 package `note` 裡讀成 `note.NoteStore`，重複
+  - 不匯出的 `storage`——`notetest` 就寫不了 `var _ note.storage = …` 的編譯期檢查
+- **為什麼**：同一個 package 不能同時有 `type Store struct` 與 `type Store interface`。
+  已經完成、有測試鎖住的實作不為一個名字改；`Storage` 保留「存放」的意思，介面仍由 service 那一側宣告，D2 的論點不變。
+- **錯了的代價**：改名一次，只動 `service.go` 與 `notetest/memstore.go`；後續 task 都沒有寫出介面的名字。
+- **面試怎麼講**：Go 的介面看行為不看名字。實作叫 `Store`、需求叫 `Storage`，
+  `var _ Storage = (*Store)(nil)` 讓編譯器保證兩者一直對得上。
