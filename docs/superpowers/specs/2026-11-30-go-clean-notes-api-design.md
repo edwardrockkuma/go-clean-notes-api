@@ -29,7 +29,7 @@
 | 路由 | chi |
 | API 契約 | OpenAPI-first：`api/openapi.yaml` → `oapi-codegen` 產生 chi server 介面與型別 |
 | 資料庫 | PostgreSQL；`sqlc` 產生查詢程式碼；driver `pgx`；migration `goose` |
-| 認證 | Keycloak（OIDC）；API 端用 `coreos/go-oidc` 做 discovery、JWKS 與 token 驗證 |
+| 認證 | Keycloak（OIDC）；API 端用 `coreos/go-oidc` 的 RemoteKeySet（JWKS）與 token 驗證 |
 | 可觀測性 | `log/slog`（JSON）、OpenTelemetry（traces + metrics）、Grafana Alloy、Loki、Tempo、Prometheus、Grafana |
 | 依賴注入 | 在 `cmd/api/main.go` 手動組裝，不用 Wire |
 | 壓測 | k6 |
@@ -53,13 +53,11 @@ internal/
   auth/                   authenticate、requireUser、requireRole、context 存取（User, bool）
   platform/
     config/               環境變數設定與啟動驗證
-    db/                   pgx 連線池（含 tracing）
+    db/                   pgx 連線池（含 tracing）、goose migration（migrations/ 以 embed 打包）
     observability/        slog、OpenTelemetry provider、metrics 定義
     httpx/                recover、request ID、log、timeout middleware；Problem Details 輸出
   server/routes.go        所有路由與 middleware 集中在這；NewServer(deps…) 回傳 http.Handler
-db/
-  migrations/             goose migration
-  queries/                sqlc 的 SQL
+internal/note/queries.sql   sqlc 的 SQL（migration 放在 internal/platform/db/migrations/，因為 go:embed 不能往上層目錄讀）
 deploy/
   keycloak/realm.json     realm 匯出檔
   grafana/                datasources、dashboards、alert rules（provisioning）
@@ -88,22 +86,23 @@ docs/decisions.md         ADR
   - client `notes-cli`：本機開發拿 token 用，開啟 Direct Access Grants。**只用於本機**，README 寫明正式環境應改用 Authorization Code + PKCE
   - realm 角色 `notes-admin`
   - 預設使用者：`alice`、`bob`（一般）、`admin`（有 `notes-admin`）；密碼只用於本機，寫在 README
-- `make token USER=alice` 印出 access token。
+- `make token AS=alice` 印出 access token（不用 `USER=`，會跟 shell 內建的 `$USER` 撞名）。
 
 ### 4.2 Token 驗證
 
 - 用 `coreos/go-oidc`，**每項驗證都明確設定**：issuer、audience 必須是 `notes-api`、只接受 RS256、檢查 `exp`。不依賴套件預設值當閘門。
+- **issuer 與 JWKS 網址分開設定**（`OIDC_ISSUER_URL`、`OIDC_JWKS_URL`），不走 discovery：token 裡的 `iss` 是瀏覽器看到的公開網址（`localhost:8081`），API 在容器裡要用內部網址（`keycloak:8080`）抓金鑰。記為 ADR。
 - JWKS 由套件快取，Keycloak 輪替金鑰時自動更新。
-- **啟動時連不上 Keycloak、或設定缺漏，就啟動失敗**（出錯往拒絕的方向）。
+- **啟動時抓不到 JWKS、或設定缺漏，就啟動失敗**（出錯往拒絕的方向）。
 - 從 token 取：`sub` → 使用者 ID；`realm_access.roles` → 角色；`preferred_username` → 只用於 log。
 
 ### 4.3 Middleware
 
-順序：recover → request ID ＋ log → tracing → timeout → `authenticate` → 路由。
+順序：recover → request ID → tracing → 路由標記 → log → timeout → `authenticate` → 路由。log 放在 tracing 之後，每行 log 才拿得到 `trace_id`。
 
 - `authenticate`（每個請求）：有 `Authorization: Bearer` 就驗證，通過後把 `User` 放進 context；**沒帶就當匿名、放行**；**帶了但無效（過期、簽章錯、audience 錯、格式錯）就 401**。
 - `requireUser`：掛在 `/notes` 群組，匿名回 401。
-- `requireRole("notes-admin")`：只用於需要的操作，權限不足回 403。
+- 目前唯一的角色檢查（`scope=all` 要 `notes-admin`）在 service，見 4.4；不另做 `requireRole` middleware（沒有整條路由只限 admin 的操作）。
 - 公開與受保護用路由分組表達，不在 middleware 裡比對路徑字串。
 - 401 回應帶 `WWW-Authenticate: Bearer`；先判 401 再判 403。
 - context key 用不匯出的型別；`auth.UserFrom(ctx)` 回傳 `(User, bool)`。**只在 handler 取出一次**，之後當參數傳給 service。
@@ -120,7 +119,7 @@ docs/decisions.md         ADR
 | 修改、刪除 | 只有作者 | 讀得到但不是作者：403；讀不到：404 |
 | 分享、取消分享 | 只有作者 | 同上 |
 
-- **粗粒度**（`scope=all` 要 admin）在 handler／路由層檢查；**「這筆是不是你的」在 service**，因為要先讀到資料才能判斷。
+- **權限檢查都在 service**：「這筆是不是你的」要先讀到資料才能判斷；`scope=all` 要 admin 也放 service，讓所有授權規則集中在一處、都能用單元測試鎖住。middleware 只負責「你是誰」。
 - 讀取權限用一條 SQL 判斷（作者是我，或分享表有我），不先撈出再在 Go 裡過濾。
 - **沒有 users 資料表**：分享直接用對方的 Keycloak `sub`。代價是可以分享給不存在的 ID；要擋就得查 Keycloak 管理 API，多一個依賴與一組權限，不划算。記為 ADR。
 
