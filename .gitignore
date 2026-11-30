@@ -1,0 +1,5 @@
+# Isolated docker CLI config written by `make docker-config`.
+.docker-isolated/
+
+# Build output.
+bin/
