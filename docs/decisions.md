@@ -217,7 +217,7 @@ spec 只寫結論，這份補上「沒選的那些」和理由。
   6. **多一個 `wait-ready` target**（有上限：`READY_TRIES` 次、間隔 `READY_INTERVAL` 秒），`make e2e` 依賴它；
      拆出來是為了不起容器就能驗「等 `/readyz`」有上限。
   7. **新增 `.dockerignore`**（計畫的檔案清單沒有）：擋掉 `.git` 與 `.docker-isolated/`（裡面有指向 `~/.docker/cli-plugins` 的 symlink）。
-  8. **compose 頂層 `name: go-clean-notes-api`**：不寫的話專案名取目錄名，worktree 與主 checkout 會是兩套互搶 8080／8081 的環境。
+  8. **compose 頂層 `name: go-clean-notes-api`**：不寫的話專案名取目錄名，worktree 與主 checkout 會是兩套互搶 8082／8081 的環境。
 - **考慮過的方案**：
   - 2：用 `strings.Contains` 掃 YAML——斷言太弱；自己寫解析——自己造輪子
   - 3：`ifndef AS`、`$(if $(AS),,…)`——內建預設值讓它永遠不成立

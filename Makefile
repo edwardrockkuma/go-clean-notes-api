@@ -8,7 +8,7 @@ DOCKER_ISOLATED := .docker-isolated
 # ~/.docker/config.json. All of these can be overridden on the command line.
 COMPOSE        = DOCKER_CONFIG=$(CURDIR)/.docker-isolated docker compose
 KEYCLOAK_URL  ?= http://localhost:8081
-API_URL       ?= http://localhost:8080
+API_URL       ?= http://localhost:8082
 READY_TRIES   ?= 90
 READY_INTERVAL ?= 2
 

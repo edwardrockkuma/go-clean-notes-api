@@ -464,8 +464,8 @@ func TestComposeKeycloakHealthcheck(t *testing.T) {
 func TestComposeAPI(t *testing.T) {
 	api := loadCompose(t).service(t, "api")
 
-	if !api.hasPort("8080:8080") {
-		t.Errorf("api ports = %v, want 8080:8080", api.Ports)
+	if !api.hasPort("8082:8080") {
+		t.Errorf("api ports = %v, want 8082:8080", api.Ports)
 	}
 	env := api.environment()
 	wantEnv(t, "api", env, "OIDC_ISSUER_URL", "http://localhost:8081/realms/notes")
@@ -763,13 +763,13 @@ func TestMakeE2E(t *testing.T) {
 
 	up := wantIsolatedDocker(t, lines, "up", "-d")
 	ready := slices.IndexFunc(lines, func(l string) bool {
-		return strings.Contains(l, "http://localhost:8080/readyz")
+		return strings.Contains(l, "http://localhost:8082/readyz")
 	})
 	test := slices.IndexFunc(lines, func(l string) bool {
 		return goTestE2E.MatchString(l) && slices.Contains(strings.Fields(l), "./e2e/")
 	})
 	if ready < 0 || test < 0 || up >= ready || ready >= test {
-		t.Fatalf("make -n e2e: compose up at line %d, wait for http://localhost:8080/readyz at %d, `go test -tags e2e ./e2e/` at %d; want all three, in that order:\n%s",
+		t.Fatalf("make -n e2e: compose up at line %d, wait for http://localhost:8082/readyz at %d, `go test -tags e2e ./e2e/` at %d; want all three, in that order:\n%s",
 			up, ready, test, strings.Join(lines, ""))
 	}
 	if !slices.Contains(strings.Fields(lines[test]), "-count=1") {

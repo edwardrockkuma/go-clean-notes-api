@@ -38,7 +38,7 @@ const (
 )
 
 var (
-	apiURL      = cmp.Or(os.Getenv("E2E_API_URL"), "http://localhost:8080")
+	apiURL      = cmp.Or(os.Getenv("E2E_API_URL"), "http://localhost:8082")
 	keycloakURL = cmp.Or(os.Getenv("E2E_KEYCLOAK_URL"), "http://localhost:8081")
 
 	httpClient = &http.Client{Timeout: 10 * time.Second}
