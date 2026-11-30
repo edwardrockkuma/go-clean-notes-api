@@ -198,3 +198,37 @@ spec 只寫結論，這份補上「沒選的那些」和理由。
   - Recover 不處理「標頭送出後才 panic」：回應維持原狀態碼，net/http 記一行 superfluous WriteHeader
 - **面試怎麼講**：第三方套件的預設值我一律當成不存在，用測試鎖住結果——這次讀原始碼發現 kin-openapi 的預設跟
   安全公告描述的方向剛好相反，正好證明「明確設定」才是唯一可靠的寫法。
+
+## D13 — 本機部署（Dockerfile、compose、Keycloak realm、Makefile）計畫沒定的細節
+
+- **決定**：編號跳過 D12，那一條留給 GCN-8 的人工決定。Task 9 的取捨如下：
+  1. **四個 image 都寫死確切版本，且發佈滿 14 天（2026-11-30 查各 registry 的公開 API）**：`golang:1.27.4-alpine3.24`（11-16）、
+     `postgres:18.6-alpine`（11-11，跟 `dbtest.go` 同一個）、`quay.io/keycloak/keycloak:26.8.2-2`（11-12；`26.8.2` 這個 tag 在 11-19 被重推過，
+     `-2` 是不會再動的建置編號）。distroless 沒有版本號 tag，只有會被重建覆蓋的 `nonroot`，所以用 digest 釘住（11-12 那一版，
+     最新的 11-22 還不滿 14 天）。官方 golang image 的 `GOTOOLCHAIN=local`，建置用的 Go 必須 ≥ `go.mod` 的 1.27。
+  2. **`go.yaml.in/yaml/v3` 從間接依賴升成直接依賴**（只有 `deploy/deploy_test.go` import）：版本不變、`go.sum` 不變；
+     2026-10-13 發佈、repo 未封存。`gopkg.in/yaml.v3` 的 repo 已封存所以不選。
+  3. **`make token` 的 `AS` 只認命令列**（`$(origin AS)`）：`AS` 是 GNU make 的內建變數，預設值 `as`，環境裡的 `AS` 也會被 make 拿去用，
+     「是不是空的」永遠不成立。檢查寫成 make 層級的 `$(error)`，`make -n` 才驗得到。
+  4. **api 也等 postgres 的 healthcheck**（票只寫 keycloak）；**不持久化**：Keycloak 用 `start-dev` 內建的 H2，`make down` 連 volume 一起清，
+     因為 `--import-realm` 只在 realm 不存在時匯入。
+  5. **`make token` 用 `sed` 取 `access_token`，不用 `jq`**：`jq` 不是 macOS 內建，會變成跑 `make token` 的人的前置需求。
+     失敗時 stdout 為空、非零結束、不重試。
+  6. **多一個 `wait-ready` target**（有上限：`READY_TRIES` 次、間隔 `READY_INTERVAL` 秒），`make e2e` 依賴它；
+     拆出來是為了不起容器就能驗「等 `/readyz`」有上限。
+  7. **新增 `.dockerignore`**（計畫的檔案清單沒有）：擋掉 `.git` 與 `.docker-isolated/`（裡面有指向 `~/.docker/cli-plugins` 的 symlink）。
+  8. **compose 頂層 `name: go-clean-notes-api`**：不寫的話專案名取目錄名，worktree 與主 checkout 會是兩套互搶 8080／8081 的環境。
+- **考慮過的方案**：
+  - 2：用 `strings.Contains` 掃 YAML——斷言太弱；自己寫解析——自己造輪子
+  - 3：`ifndef AS`、`$(if $(AS),,…)`——內建預設值讓它永遠不成立
+  - 5：`jq`；一小段 Go——都多一個前置需求
+  - 4：具名 volume 保留 Keycloak 資料——改 `realm.json` 之後要記得清，不如每次都是乾淨的
+- **為什麼**：每一條都是「讓錯誤在最早、最便宜的地方現形」：版本與 digest 寫死，換版本是一次有意識的改動；
+  `AS` 沒給就在 make 解析階段失敗；等待有上限，環境起不來是失敗而不是掛住。
+- **錯了的代價**：
+  - 1 的版本會隨時間過期，distroless 的 digest 需要人手動換
+  - 4 的不持久化代表 `make down` 之後所有筆記都沒了（本機環境，可接受）
+  - 5 的 `sed` 假設 token 回應是緊湊的 JSON（Keycloak 現在是）；格式改了會「取不到 token」而失敗，不會印出錯的東西
+  - Keycloak 26.8 對 `KC_BOOTSTRAP_ADMIN_*`、管理埠 9000、完整網址的 `KC_HOSTNAME` 的行為是否如預期，要靠 `make e2e` 實際驗
+- **面試怎麼講**：環境腳本我當成程式來測：`make token` 與 `wait-ready` 對一台假的 HTTP 服務真的執行，
+  其餘檔案解析後比對值，所以不起容器也能在紅綠證據鏈裡驗到它們寫對了；真正整套跑得起來，留給 `make e2e` 與人。

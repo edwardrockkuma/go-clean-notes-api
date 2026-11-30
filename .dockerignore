@@ -1,0 +1,7 @@
+.git
+.docker-isolated
+bin
+docs
+e2e
+deploy
+*.md
