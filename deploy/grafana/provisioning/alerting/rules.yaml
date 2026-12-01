@@ -1,0 +1,133 @@
+# Four alert rules. Every rule is two steps: A queries Prometheus, C compares
+# A with a threshold. There is no contact point, so a firing alert is only
+# visible on the Alerting page.
+#
+# The group is evaluated every 10s so that the 3-minute `make load` can get the
+# authentication alert through its 2 minutes of pending.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: notes-api
+    folder: notes-api
+    interval: 10s
+    rules:
+      # 5 minutes is the [5m] window itself; a `for` on top would ask for ten.
+      - uid: notes-5xx-ratio
+        title: 5xx 比例過高
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              expr: 'sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m])) / sum(rate(http_server_request_duration_seconds_count[5m]))'
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.05]
+
+      # The histogram is in seconds: 0.5 is 500ms.
+      - uid: notes-p95-latency
+        title: p95 延遲過高
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              expr: 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket[5m])))'
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.5]
+
+      # Summed over every reason; a threshold per reason would mean something else.
+      - uid: notes-auth-failures
+        title: 認證失敗暴增
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              expr: 'sum(rate(notes_auth_failures_total[1m]))'
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [1]
+
+      # There is no metric for /readyz itself: this is the api job's `up`, which
+      # is 0 when the api is down or Prometheus cannot reach it, and `or vector(0)`
+      # makes a vanished target count as 0 too. Known gap: with the database down
+      # /metrics still answers 200, `up` stays 1, and this rule does not fire
+      # although /readyz returns 503 (see D14).
+      - uid: notes-api-down
+        title: /readyz 失敗
+        condition: C
+        for: 1m
+        noDataState: Alerting
+        execErrState: Alerting
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              expr: 'max(up{job="notes-api"}) or vector(0)'
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]

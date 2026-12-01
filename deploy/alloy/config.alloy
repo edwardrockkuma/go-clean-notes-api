@@ -1,0 +1,88 @@
+// Alloy: the one collector in front of Loki and Tempo.
+//
+// Logs: the api container's stdout is read through the docker socket and pushed
+// to Loki. Traces: the api sends OTLP over gRPC to this receiver, which hands it
+// on to Tempo. Metrics are not here; Prometheus scrapes the api itself.
+//
+// Keep one attribute per line and no trailing comment after a setting:
+// deploy/observability_test.go reads this file with a small block splitter, not
+// with an Alloy parser.
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// Only the api of this compose project. Another compose project with a service
+// named api, or any other service of this one, is dropped.
+discovery.relabel "api" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "go-clean-notes-api"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "api"
+    action        = "keep"
+  }
+
+  // The label Tempo's traces-to-logs query selects on: {service="api"}.
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "api" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.api.output
+  forward_to = [loki.process.api.receiver]
+}
+
+// level becomes a label (slog writes it upper case: INFO, WARN, ERROR).
+// trace_id stays in the line: Loki's derived field reads it from there, and
+// putting it in a label would make one stream per trace.
+loki.process "api" {
+  stage.json {
+    expressions = {
+      level = "level",
+    }
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+
+  output {
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+
+    tls {
+      insecure = true
+    }
+  }
+}

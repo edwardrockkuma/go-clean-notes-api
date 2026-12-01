@@ -50,9 +50,70 @@ services:
       # the JWKS is fetched from inside the compose network.
       OIDC_ISSUER_URL: http://localhost:8081/realms/notes
       OIDC_JWKS_URL: http://keycloak:8080/realms/notes/protocol/openid-connect/certs
+      # The api exports traces over OTLP/gRPC (4317, not the HTTP port 4318);
+      # the http scheme makes the Go SDK connect without TLS. The connection is
+      # lazy, so the api does not wait for alloy to start.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4317
     depends_on:
       postgres:
         condition: service_healthy
       keycloak:
         condition: service_healthy
     restart: on-failure
+
+  # Observability. Alloy reads the api's logs through the docker socket and
+  # receives its traces; Loki and Tempo store them; Prometheus scrapes /metrics;
+  # Grafana shows all three and is the only one published on the host.
+  alloy:
+    image: grafana/alloy:v1.22.0
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./deploy/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # :ro does not limit what the Docker API allows; see D14.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+      - tempo
+
+  loki:
+    image: grafana/loki:3.7.10
+    # The image's own single-node config: filesystem storage, no auth.
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+
+  tempo:
+    image: grafana/tempo:2.10.10
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./deploy/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    # A command replaces the image's default one, so --config.file is spelled out.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --enable-feature=exemplar-storage
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:13.3.1
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: local-dev-only
+      # Anyone who opens the page sees the dashboards and alert states; changing
+      # anything needs the admin login.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+      - loki
+      - tempo

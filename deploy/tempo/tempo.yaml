@@ -1,0 +1,28 @@
+# Single-binary Tempo for local use, after the example shipped with 2.10.
+# Paths are under /tmp because the image runs as a non-root user and /tmp is
+# writable by anyone. Nothing is persisted.
+stream_over_http_enabled: true
+
+server:
+  http_listen_port: 3200
+  log_level: info
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          # Not localhost: Alloy connects from another container.
+          endpoint: "0.0.0.0:4317"
+
+compactor:
+  compaction:
+    block_retention: 1h
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /tmp/tempo/wal
+    local:
+      path: /tmp/tempo/blocks

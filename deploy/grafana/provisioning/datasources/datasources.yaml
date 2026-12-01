@@ -1,0 +1,48 @@
+# The uids are fixed on purpose: every jump between datasources, every dashboard
+# panel and every alert rule refers to a datasource by uid, and a generated one
+# would make all of them dangle.
+#
+# Grafana expands $VAR and ${VAR} in provisioning files, so a literal ${...}
+# that Grafana itself should substitute later is written $${...}.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      # An exemplar's trace_id label opens that trace in Tempo.
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          datasourceUid: tempo
+
+  - name: Loki
+    type: loki
+    uid: loki
+    access: proxy
+    url: http://loki:3100
+    jsonData:
+      # trace_id stays inside the JSON log line; this reads it from there.
+      derivedFields:
+        - name: TraceID
+          matcherType: regex
+          matcherRegex: '"trace_id":"(\w+)"'
+          datasourceUid: tempo
+          url: '$${__value.raw}'
+
+  - name: Tempo
+    type: tempo
+    uid: tempo
+    access: proxy
+    url: http://tempo:3200
+    jsonData:
+      # "Logs for this span" lists the Loki lines that carry the trace's id.
+      tracesToLogsV2:
+        datasourceUid: loki
+        customQuery: true
+        query: '{service="api"} |= "$${__trace.traceId}"'
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"

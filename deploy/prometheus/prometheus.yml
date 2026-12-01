@@ -1,0 +1,11 @@
+# Scrape every 5s: the authentication alert uses rate(...[1m]), and with
+# Prometheus's default one-minute scrape a one-minute window holds a single
+# sample, so rate() has no value and the alert could never fire.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: notes-api
+    static_configs:
+      - targets: ["api:8080"]

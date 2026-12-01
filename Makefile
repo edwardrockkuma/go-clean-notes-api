@@ -19,7 +19,11 @@ API_URL       ?= http://localhost:$(API_PORT)
 READY_TRIES   ?= 90
 READY_INTERVAL ?= 2
 
-.PHONY: generate test lint vuln docker-config up down token wait-ready e2e
+LOAD_KEYCLOAK_URL ?= http://keycloak:8080
+LOAD_API_URL      ?= http://api:8080
+K6_IMAGE          := grafana/k6:1.8.3
+
+.PHONY: generate test lint vuln docker-config up down token wait-ready e2e load
 
 generate:
 	go generate ./...
@@ -85,3 +89,12 @@ wait-ready:
 # a live stack, and a cached pass says nothing about the one that is up now.
 e2e: up wait-ready
 	E2E_API_URL=$(API_URL) go test -tags e2e -count=1 ./e2e/
+
+# load runs k6 for 3 minutes against the stack that `up` started. k6 runs inside
+# the compose network, so it reaches Keycloak and the api by service name; the
+# token's iss is fixed by KC_HOSTNAME and reads the same from either address.
+# k6 exits non-zero when a check fails (see load/k6.js). The docker run must
+# stay on ONE line: make -n prints a backslash continuation as several lines and
+# deploy/observability_test.go looks for the image and the flags on one.
+load: up wait-ready
+	DOCKER_CONFIG=$(CURDIR)/.docker-isolated docker run --rm --network go-clean-notes-api_default -v $(CURDIR)/load:/scripts:ro -e KEYCLOAK_URL=$(LOAD_KEYCLOAK_URL) -e API_URL=$(LOAD_API_URL) $(K6_IMAGE) run /scripts/k6.js
