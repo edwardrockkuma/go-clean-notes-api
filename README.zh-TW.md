@@ -21,16 +21,12 @@
 - [x] PostgreSQL 資料存取，使用 `sqlc` 與 `goose` migration
 - [x] 觀測埋點：帶 trace ID 的 JSON log、OpenTelemetry trace、`/metrics` 的 Prometheus metrics
 - [x] 本機 Docker 環境與端到端測試（`make e2e`）
+- [x] 可觀測性環境：Prometheus、Loki、Tempo 與 Grafana，含互相連結的 dashboard 與告警規則；`make load` 產生流量
 
 待辦：
 
-- [ ] **Prometheus**：抓 API 的 `/metrics`，並開啟 exemplar 儲存，讓延遲圖上的點可以連到背後那條 trace
-- [ ] **log 與 trace 管線**：Grafana Alloy 把 API 容器的 log 送進 Loki，並接收 OTLP trace 送進 Tempo
-- [ ] **Grafana**：自動佈建的資料來源，讓 log、trace、metrics 互相連得到；「API 總覽」dashboard（請求率、5xx 比例、含 exemplar 的 p95 延遲、連線池）與「認證」dashboard（依原因分的失敗次數）
-- [ ] **告警規則**：5xx 比例 5 分鐘內超過 5%、p95 超過 500 ms 持續 5 分鐘、認證失敗每秒超過 1 次持續 2 分鐘、就緒檢查失敗持續 1 分鐘
-- [ ] **壓測**：`make load` 跑一支 k6 腳本，在正常流量裡混入過期與被竄改的 token、以及沒有權限的修改，讓 dashboard 與告警有東西可以看
 - [ ] **CI**：GitHub Actions 跑 gofmt、`go vet`、golangci-lint、開 race 的測試、govulncheck、檢查產生的程式碼是否最新、以及 Docker build；修掉較嚴格的 linter 報出的問題
-- [ ] **文件**：最後整理這份 README，加上 Grafana 的操作導覽
+- [ ] **文件**：Grafana 操作導覽
 
 ## 架構
 
@@ -55,9 +51,11 @@ flowchart LR
 
 ```sh
 cp .env.example .env    # 選用：改 API 對外的 port（預設 8082）
-make up                 # 在背景啟動 PostgreSQL、Keycloak 與 API
+make up                 # 在背景啟動 PostgreSQL、Keycloak、API 與可觀測性元件
 make wait-ready         # 等 /readyz 回 200（Keycloak 第一次啟動比較久）
 ```
+
+Grafana 在 <http://localhost:3000>（匿名可唯讀瀏覽；要修改用 `admin` / `local-dev-only`）。跑 `make load` 讓 dashboard 與告警有流量可看。
 
 拿 token 打 API（本機帳號：`alice`、`bob`，以及有 `notes-admin` 角色的 `admin`）：
 
@@ -130,6 +128,7 @@ make lint       # golangci-lint
 make vuln       # govulncheck
 make generate   # 重新產生 oapi-codegen 與 sqlc 的程式碼
 make e2e        # 啟動環境、等它就緒、跑端到端測試（跑完不關）
+make load       # 啟動環境，用 k6 打 3 分鐘的壓測
 ```
 
 ## 從哪裡看起
@@ -138,17 +137,16 @@ make e2e        # 啟動環境、等它就緒、跑端到端測試（跑完不�
 |---|---|
 | 分層 | `internal/note/`（`handler.go` → `service.go` → `store.go`，領域型別在 `note.go`） |
 | 認證與授權 | `internal/auth/`、`internal/server/routes.go`、`internal/server/routes_test.go` |
-| 可觀測性 | `internal/platform/observability/` |
+| 可觀測性 | `internal/platform/observability/`；Prometheus、Alloy、Tempo 與 Grafana 的設定在 `deploy/` |
 | HTTP 基礎設施與 Problem Details | `internal/platform/httpx/` |
 | 本機部署 | `Dockerfile`、`docker-compose.yml`、`deploy/keycloak/realm.json` |
-| 設計與取捨 | `docs/superpowers/specs/`、`docs/decisions.md` |
 
 ## 不做的事
 
 - 註冊、登入頁、密碼：全部交給 Keycloak
 - 可編輯的分享：分享一律唯讀
 - 筆記版本紀錄、全文搜尋、分頁以外的篩選
-- 自己的 users 資料表（見 `docs/decisions.md`）
+- 自己的 users 資料表：使用者就是 Keycloak token 裡的 `sub`
 - 前端
 
 ## 安全註記

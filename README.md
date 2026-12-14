@@ -21,16 +21,12 @@ Done:
 - [x] PostgreSQL persistence with `sqlc` and `goose` migrations
 - [x] Instrumentation: JSON logs carrying trace IDs, OpenTelemetry traces, Prometheus metrics at `/metrics`
 - [x] Local Docker stack and end-to-end tests (`make e2e`)
+- [x] Observability stack: Prometheus, Loki, Tempo and Grafana with linked dashboards and alert rules; `make load` gives them traffic
 
 To do:
 
-- [ ] **Prometheus**: scrape the API's `/metrics`, with exemplar storage on so a latency point links to the trace behind it
-- [ ] **Logs and traces pipeline**: Grafana Alloy ships the API's container logs to Loki and receives OTLP traces for Tempo
-- [ ] **Grafana**: provisioned data sources that link logs, traces and metrics to each other; an "API overview" dashboard (request rate, 5xx ratio, p95 latency with exemplars, connection pool) and an "Authentication" dashboard (failures by reason)
-- [ ] **Alert rules**: 5xx ratio above 5% for 5 minutes, p95 above 500 ms for 5 minutes, authentication failures above 1/s for 2 minutes, readiness down for 1 minute
-- [ ] **Load test**: `make load` runs a k6 script that mixes normal traffic with expired and tampered tokens and forbidden edits, so the dashboards and alerts have something to show
 - [ ] **CI**: GitHub Actions running gofmt, `go vet`, golangci-lint, the race-enabled tests, govulncheck, a check that generated code is up to date, and a Docker build; fix the findings the stricter linters report
-- [ ] **Docs**: a final pass on this README, including a Grafana walkthrough
+- [ ] **Docs**: a Grafana walkthrough
 
 ## Architecture
 
@@ -55,9 +51,11 @@ Requirements: Go 1.27, Docker with Compose v2, `make` and `curl`.
 
 ```sh
 cp .env.example .env    # optional: change the API's host port (default 8082)
-make up                 # PostgreSQL, Keycloak and the API, in the background
+make up                 # PostgreSQL, Keycloak, the API and the observability stack, in the background
 make wait-ready         # wait until /readyz answers 200 (Keycloak takes a while on first start)
 ```
+
+Grafana is at <http://localhost:3000> (anonymous read-only; `admin` / `local-dev-only` to change anything). Run `make load` to give its dashboards and alerts some traffic.
 
 Get a token and call the API (local users: `alice`, `bob`, and `admin` with the `notes-admin` role):
 
@@ -130,6 +128,7 @@ make lint       # golangci-lint
 make vuln       # govulncheck
 make generate   # regenerate oapi-codegen and sqlc code
 make e2e        # start the stack, wait for it, run the end-to-end tests (leaves it running)
+make load       # start the stack and run 3 minutes of k6 load against it
 ```
 
 ## Where to look
@@ -138,17 +137,16 @@ make e2e        # start the stack, wait for it, run the end-to-end tests (leaves
 |---|---|
 | Layering | `internal/note/` (`handler.go` → `service.go` → `store.go`, domain types in `note.go`) |
 | Authentication and authorization | `internal/auth/`, `internal/server/routes.go`, `internal/server/routes_test.go` |
-| Observability | `internal/platform/observability/` |
+| Observability | `internal/platform/observability/`; Prometheus, Alloy, Tempo and Grafana configuration in `deploy/` |
 | HTTP plumbing and Problem Details | `internal/platform/httpx/` |
 | Local deployment | `Dockerfile`, `docker-compose.yml`, `deploy/keycloak/realm.json` |
-| Design and decisions | `docs/superpowers/specs/`, `docs/decisions.md` |
 
 ## Not included
 
 - Registration, login pages and passwords: all handled by Keycloak
 - Editable shares: sharing is always read-only
 - Note history, full-text search, filtering beyond pagination
-- A users table of its own (see `docs/decisions.md`)
+- A users table of its own: a user is the `sub` of their Keycloak token
 - A frontend
 
 ## Security notes
